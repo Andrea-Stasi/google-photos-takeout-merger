@@ -1,5 +1,6 @@
 # ============================================================
 #  Settings for merge_photos.py
+#  SPDX-License-Identifier: MIT  (see the LICENSE file)
 #
 #  Change the values here instead of editing merge_photos.py.
 #  Keep this file in the same folder as merge_photos.py.

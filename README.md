@@ -161,6 +161,14 @@ Some background that helps when answering conflicts:
 - No file is ever overwritten: name clashes always get a `_1`, `_2`, ... suffix.
 - Every decision is recorded in `_report.txt`. If you interrupt the script with Ctrl+C, it tells you how to resume.
 
+## License
+
+This project is released under the [MIT License](LICENSE). You are free to use, copy, modify and distribute it, including in other projects and for commercial purposes, as long as you keep the copyright and license notice. The software is provided "as is", without warranty of any kind.
+
+## AI assistance
+
+This project was developed with the assistance of [Claude](https://www.anthropic.com/claude), an AI model by Anthropic. The author defined the requirements and the behaviour of the script and tested it on real Google Takeout exports; Claude wrote most of the code and of the documentation, including this README.
+
 ## Disclaimer
 
 This project is not affiliated with or endorsed by Google. Google Photos and Google Takeout are trademarks of Google LLC.

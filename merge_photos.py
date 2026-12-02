@@ -4,6 +4,10 @@
 #  into a single folder, restoring dates, locations and
 #  descriptions from the .json files into the photos and videos.
 #
+#  Copyright (c) 2026 Andrea Stasi
+#  SPDX-License-Identifier: MIT  (see the LICENSE file)
+#  Developed with the assistance of Claude, an AI model by Anthropic.
+#
 #  HOW TO RUN (from a terminal):
 #
 #     python3 merge_photos.py
