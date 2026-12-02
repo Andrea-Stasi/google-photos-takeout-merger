@@ -73,6 +73,10 @@
 # (the number is the phase; with _ it also runs the following ones)
 #   ?            check a folder: tells what has already been done and
 #                suggests the possible phases (2, 2_, 3...)
+#   c            combine two folders copied with phase 1 (e.g. two exports
+#                made at different times): files of the first one already
+#                present in the second are deleted, the others are moved
+#                into the second one if you agree
 # At the end of phases 1 and 2 it pauses: you can check the result and
 # decide whether to go on or stop there. What has been done is stored in
 # the "_session.json" file of the working folder, which is deleted when
@@ -1791,7 +1795,7 @@ RE_CHOICE = re.compile(r"^([123])(_?)$")
 
 
 def ask_what_to_do():
-    """Returns (first phase, last phase), or None for "?" (check a folder).
+    """Returns (first phase, last phase), None for "?" (check a folder) or "c" (combine).
     "2" = phase 2 only, "2_" = from phase 2 onwards."""
     title("MERGE PHOTOS - What do you want to do?")
     print("   Enter or 1_  all phases, in order")
@@ -1802,6 +1806,8 @@ def ask_what_to_do():
     print("   3            phase 3 only (merge)")
     print("   ?            check a folder: tells what has already been done")
     print("                and which phases you can run next")
+    print("   c            combine two folders copied with phase 1: deletes from the")
+    print("                first the files already in the second, moves the others")
     print()
     print("   The number is the phase; with _ the following phases run too.")
     print("   Phases: 1 = copy and names, 2 = metadata, 3 = merge into a single folder")
@@ -1812,6 +1818,8 @@ def ask_what_to_do():
             r = "1_"
         if r == "?":
             return None
+        if r.lower() == "c":
+            return "c"
         m = RE_CHOICE.match(r)
         if m:
             first = int(m.group(1))
@@ -1824,7 +1832,7 @@ def ask_what_to_do():
                 print(f"  -> from phase {first} to 3: " + "  ->  ".join(PHASE_NAMES[f] for f in range(first, 4)))
             return first, last
         print("  Not understood: type 1, 2 or 3 for a single phase, or 1_, 2_, 3_ to also run")
-        print("  the following phases (Enter = all phases, ? = check a folder).")
+        print("  the following phases (Enter = all phases, ? = check a folder, c = combine two folders).")
 
 
 def how_to_continue(phase):
@@ -2002,6 +2010,277 @@ def check_folder():
         print(f"  Type one of these: {', '.join(sorted(valid))}")
 
 
+# ---------- Combining two folders copied with phase 1 ----------
+
+def free_pair_name(folder, name, with_json):
+    """A free name in the folder; if the file has a .json, "name.json" must be free too."""
+    base, ext = os.path.splitext(name)
+    if not base:
+        base, ext = name, ""
+    candidate, n = name, 1
+    while os.path.lexists(os.path.join(folder, candidate)) or (
+            with_json and os.path.lexists(os.path.join(folder, os.path.splitext(candidate)[0] + ".json"))):
+        candidate = f"{base}_{n}{ext}"
+        n += 1
+    return os.path.join(folder, candidate)
+
+
+def ask_folder(prompt):
+    while True:
+        path = clean_path(input(prompt))
+        if path and os.path.isdir(path):
+            return os.path.realpath(path)
+        print("Folder not found, try again.")
+
+
+def ask_with_all(question, answer_all, default=True):
+    """Yes/no question where "a" means yes to this and to all the following ones."""
+    if answer_all[0]:
+        print(f"{question} -> yes (all)")
+        return True
+    hint = "[Y/n/a]" if default else "[y/N/a]"
+    while True:
+        r = input(f"{question} {hint} ").strip().lower()
+        if not r:
+            return default
+        if r[0] == "y":
+            return True
+        if r[0] == "n":
+            return False
+        if r[0] == "a":
+            answer_all[0] = True
+            return True
+        print("  Type y, n or a (yes to this and to all the following questions).")
+
+
+def show_list(items, limit=15):
+    for item in items[:limit]:
+        print(f"      {item}")
+    if len(items) > limit:
+        print(f"      ... and {len(items) - limit} more")
+
+
+def remove_empty_folders(top):
+    for folder, sub, files in os.walk(top, topdown=False):
+        try:
+            os.rmdir(folder)
+        except OSError:
+            pass
+
+
+def combine_folders():
+    """Combines two folders copied with phase 1: files of the source that already exist in the
+    destination (same subfolder, same name, same content) are deleted from the source; the
+    others are moved into the destination if you agree."""
+    title("COMBINE TWO FOLDERS COPIED WITH PHASE 1")
+    print(" For every subfolder of the SOURCE, each file is looked for in the same subfolder")
+    print(" of the DESTINATION:")
+    print("   - same name and same content  -> deleted from the source")
+    print("   - missing, or whole subfolder missing  -> you are asked whether to move it")
+    print("   - same name, different content -> you are asked whether to move it with a new name")
+    print(" Every .json follows its photo. Nothing is changed before the summary.\n")
+    src = ask_folder("Folder to empty (source, you can drag it here): ")
+    while True:
+        dest = ask_folder("Folder to keep (destination): ")
+        if dest == src or dest.startswith(src + os.sep) or src.startswith(dest + os.sep):
+            print("The two folders must be different and not one inside the other.")
+            continue
+        break
+
+    # Which .json belongs to which photo, and what has been done in each folder
+    loaded_src = load_session(src)
+    src_pairing = loaded_src[1] if loaded_src else rebuild_pairing(src)[0]
+    companion = {m: j for m, j in src_pairing.items() if os.path.isfile(m) and os.path.isfile(j)}
+    companion_jsons = set(companion.values())
+    loaded_dest = load_session(dest)
+    if loaded_dest:
+        dest_session, dest_pairing, dest_copied = loaded_dest
+    else:
+        dest_session = {"source": "", "completed_phases": [1]}
+        dest_pairing, dest_copied = rebuild_pairing(dest)
+    print()
+    for label, loaded in (("source", loaded_src), ("destination", loaded_dest)):
+        if not loaded:
+            print(f"Note: the {label} has no session file: photos and .json are paired by name.")
+        elif max(loaded[0]["completed_phases"] or [0]) >= 2:
+            print(f"Warning: phase 2 has already been run on the {label}: its photos contain the written")
+            print("metadata, so the same photo can look different and will not be deleted.")
+
+    # ---- Comparison (nothing is changed here) ----
+    print("\nComparing the folders...")
+    plan = []
+    for top in sorted(os.listdir(src)):
+        top_path = os.path.join(src, top)
+        if not os.path.isdir(top_path) or top == DUPLICATES_FOLDER:
+            continue
+        entry = {"name": top, "path": top_path, "whole": False, "files": 0, "identical": [],
+                 "json_delete": [], "json_add": [], "missing": [], "different": []}
+        plan.append(entry)
+        if not os.path.isdir(os.path.join(dest, top)):
+            entry["whole"] = True
+            entry["files"] = sum(1 for folder, _, fs in os.walk(top_path) for f in fs
+                                 if os.path.join(folder, f) not in companion_jsons)
+            continue
+        for folder, subfolders, files in os.walk(top_path):
+            subfolders.sort()
+            for f in sorted(files):
+                p = os.path.join(folder, f)
+                if p in companion_jsons:
+                    continue                      # handled together with its photo
+                entry["files"] += 1
+                j = companion.get(p)
+                d = os.path.join(dest, os.path.relpath(p, src))
+                if not os.path.lexists(d):
+                    entry["missing"].append((p, j))
+                elif os.path.isfile(d) and filecmp.cmp(p, d, shallow=False):
+                    entry["identical"].append(p)
+                    if j:
+                        dj = os.path.join(os.path.dirname(d), os.path.basename(j))
+                        if os.path.lexists(dj):
+                            entry["json_delete"].append(j)
+                        else:                     # the destination photo has no .json: bring this one
+                            entry["json_add"].append((j, dj, d))
+                else:
+                    entry["different"].append((p, j))
+
+    # ---- Summary ----
+    title("SUMMARY")
+    print(f" Source:       {src}")
+    print(f" Destination:  {dest}\n")
+    tot = {"identical": 0, "missing": 0, "different": 0, "whole": 0, "json_add": 0}
+    for e in plan:
+        if e["whole"]:
+            tot["whole"] += 1
+            print(f" {e['name']}: missing in the destination ({plural(e['files'], 'file')})")
+            continue
+        for k in ("identical", "missing", "different", "json_add"):
+            tot[k] += len(e[k])
+        extra = f", {len(e['json_add'])} .json for photos already there" if e["json_add"] else ""
+        print(f" {e['name']}: {len(e['identical'])} already present, {len(e['missing'])} missing, "
+              f"{len(e['different'])} same name but different content{extra}")
+    if not plan:
+        print(" The source has no subfolders: nothing to do.")
+        return
+    if not any(tot.values()):
+        print("\n Nothing to do.")
+        return
+
+    log = {"deleted": [], "moved": [], "renamed": [], "kept": []}
+    answer_all = [False]
+    try:
+        # ---- 1. Delete what already exists in the destination ----
+        if tot["identical"]:
+            print()
+            if yes_no(f"Delete from the source the {plural(tot['identical'], 'file')} already present "
+                      f"(same name and content) in the destination?", False):
+                for e in plan:
+                    for p in e["identical"] + e["json_delete"]:
+                        os.remove(p)
+                        log["deleted"].append(os.path.relpath(p, src))
+                print(f"  Deleted: {plural(len(log['deleted']), 'file')} (photos and their .json).")
+            else:
+                for e in plan:
+                    log["kept"] += [os.path.relpath(p, src) for p in e["identical"]]
+
+        def move_pair(p, j, target):
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            shutil.move(p, target)
+            dest_copied.add(target)
+            if j and os.path.isfile(j):
+                jt = os.path.splitext(target)[0] + ".json"
+                shutil.move(j, jt)
+                dest_copied.add(jt)
+                dest_pairing[target] = jt
+
+        # ---- 2. Missing and different files, folder by folder ----
+        for e in plan:
+            if e["whole"]:
+                print()
+                if ask_with_all(f'Move the whole folder "{e["name"]}" ({plural(e["files"], "file")}) '
+                                f'into the destination?', answer_all):
+                    target_top = os.path.join(dest, e["name"])
+                    moved_pairs = {m: j for m, j in companion.items() if m.startswith(e["path"] + os.sep)}
+                    shutil.move(e["path"], target_top)
+                    for m, j in moved_pairs.items():
+                        dest_pairing[os.path.join(target_top, os.path.relpath(m, e["path"]))] = \
+                            os.path.join(target_top, os.path.relpath(j, e["path"]))
+                    for folder, sub, files in os.walk(target_top):
+                        dest_copied.update(os.path.join(folder, f) for f in files)
+                    log["moved"].append(f"{e['name']}/  (whole folder, {plural(e['files'], 'file')})")
+                else:
+                    log["kept"].append(f"{e['name']}/  (whole folder)")
+                continue
+
+            if e["missing"] or e["json_add"]:
+                names = [os.path.relpath(p, src) for p, _ in e["missing"]]
+                names += [os.path.relpath(j, src) + "  (metadata for a photo already there)" for j, _, _ in e["json_add"]]
+                print(f"\n {e['name']}: {plural(len(names), 'file')} missing in the destination:")
+                show_list(names)
+                if ask_with_all("  Move them into the destination?", answer_all):
+                    for p, j in e["missing"]:
+                        target = free_pair_name(os.path.dirname(os.path.join(dest, os.path.relpath(p, src))),
+                                                os.path.basename(p), j is not None)
+                        move_pair(p, j, target)
+                        (log["renamed"] if os.path.basename(target) != os.path.basename(p) else log["moved"]).append(
+                            f"{os.path.relpath(p, src)}  ->  {os.path.relpath(target, dest)}")
+                    for j, dj, d in e["json_add"]:
+                        shutil.move(j, dj)
+                        dest_copied.add(dj)
+                        dest_pairing[d] = dj
+                        log["moved"].append(f"{os.path.relpath(j, src)}  ->  {os.path.relpath(dj, dest)}")
+                else:
+                    log["kept"] += names
+
+            if e["different"]:
+                names = [os.path.relpath(p, src) for p, _ in e["different"]]
+                print(f"\n {e['name']}: {plural(len(names), 'file')} with the same name as a DIFFERENT file "
+                      f"in the destination:")
+                show_list(names)
+                if ask_with_all("  Move them into the destination with a new name (e.g. IMG_1_1.jpg)?", answer_all):
+                    for p, j in e["different"]:
+                        target = free_pair_name(os.path.dirname(os.path.join(dest, os.path.relpath(p, src))),
+                                                os.path.basename(p), j is not None)
+                        move_pair(p, j, target)
+                        log["renamed"].append(f"{os.path.relpath(p, src)}  ->  {os.path.relpath(target, dest)}")
+                else:
+                    log["kept"] += names
+    except KeyboardInterrupt:
+        print("\n\nInterrupted: some files may already have been deleted or moved.")
+        print("Run this option again with the same folders to finish: what is done will not be redone.")
+    finally:
+        # ---- Tidy up: empty folders, session files and report ----
+        for e in plan:
+            if os.path.isdir(e["path"]):
+                remove_empty_folders(e["path"])
+        save_session(dest, dest_session, {m: j for m, j in dest_pairing.items()
+                                          if os.path.isfile(m) and os.path.isfile(j)},
+                     {c for c in dest_copied if os.path.exists(c)})
+        if loaded_src:
+            save_session(src, loaded_src[0], {m: j for m, j in src_pairing.items()
+                                              if os.path.isfile(m) and os.path.isfile(j)},
+                         {c for c in loaded_src[2] if os.path.exists(c)})
+        report = Report(os.path.join(dest, REPORT_NAME))
+        report.load()
+        report.section(f"COMBINE - {datetime.now().strftime('%Y-%m-%d %H:%M')}")
+        report.add(f"Source:      {src}", f"Destination: {dest}", "",
+                   f"--- Deleted from the source, already in the destination ({len(log['deleted'])}) ---",
+                   *log["deleted"], "", f"--- Moved into the destination ({len(log['moved'])}) ---", *log["moved"],
+                   "", f"--- Moved with a new name ({len(log['renamed'])}) ---", *log["renamed"],
+                   "", f"--- Left in the source ({len(log['kept'])}) ---", *log["kept"])
+        report.save()
+
+    left = [os.path.join(f, x) for f, _, xs in os.walk(src) for x in xs if x not in (REPORT_NAME, SESSION_NAME)]
+    title("COMBINE COMPLETED")
+    print(f" Deleted from the source:      {plural(len(log['deleted']), 'file')}")
+    print(f" Moved into the destination:   {plural(len(log['moved']), 'item')}"
+          f"  (+ {len(log['renamed'])} with a new name)")
+    print(f" Left in the source:           {plural(len(left), 'file')}")
+    if not left:
+        print("\n The source folder now contains only its report and session files: you can delete it.")
+    print(f"\n Details in: {report.path}")
+    print(" Next step: run the script on the destination and type 2_ (metadata, then merge).")
+
+
 # ---------- Running the phases ----------
 
 def partial_end(phase, dest, report):
@@ -2081,6 +2360,9 @@ def main():
     enable_completion()
     path = None
     choice = ask_what_to_do()
+    if choice == "c":                        # combine two folders copied with phase 1
+        combine_folders()
+        return
     if choice is None:                       # "?": check a folder
         result = check_folder()
         if result is None:

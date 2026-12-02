@@ -67,6 +67,7 @@ cd google-photos-takeout-merger
    | `1`          | Phase 1 only (copy and names)                                    |
    | `2`          | Phase 2 only (metadata)                                          |
    | `?`          | Check a folder: shows what has been done and suggests next steps |
+   | `c`          | Combine two folders copied with phase 1 (see below)              |
 
    The number is the phase; adding `_` also runs the following phases.
 
@@ -123,6 +124,25 @@ Two rules of thumb:
 
 - **A difference of whole hours** is usually a time-zone problem. Google had to guess the time zone of photos that do not store one, and the photo's time is normally right.
 - **A difference of days, months or years** usually means that the camera clock was wrong and the date was later corrected in Google Photos. That correction exists only in the `.json`, so the metadata is normally right.
+
+### Combining two exports
+
+If you have two exports, for example an old one and a newer one, or one export split into parts processed separately, you can combine them before phases 2 and 3:
+
+1. Run phase 1 (`1`) on each export, with two different destinations.
+2. Run the script, type `c`, and give the folder to empty (source) and the folder to keep (destination).
+
+For every subfolder of the source, each file is looked for in the same subfolder of the destination:
+
+| Situation | What happens |
+|---|---|
+| Same name and same content | Deleted from the source, after one confirmation |
+| Missing in the destination | You are asked whether to move it |
+| Whole subfolder missing (e.g. `Photos from 2025`) | You are asked whether to move the whole folder |
+| Same name but different content | You are asked whether to move it with a new name (`IMG_1_1.jpg`) |
+| Photo already in the destination without its `.json` | The `.json` of the source can be moved next to it |
+
+A file is never deleted just because the name matches: the content must be identical too. Every `.json` is deleted or moved together with its photo. A summary is shown before anything changes. Answer `a` to say yes to all the remaining questions. The result is added to the destination's report, and then you can continue with `2_` on the destination.
 
 ## Configuration
 
