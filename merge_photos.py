@@ -36,6 +36,8 @@
 #                  - removes from file names everything between the first
 #                    and the last dot
 #                    (..._com.example.app.jpg -> ..._com.jpg)
+#                  - fixes extensions that do not match the content
+#                    (a JPEG called .png becomes .jpg)
 #                  - gives every .json the same name as its photo
 #                    (IMG_1.jpg + IMG_1.jpg.supplemental-metadata.json
 #                     -> IMG_1.jpg + IMG_1.json)
@@ -107,6 +109,7 @@ DEFAULT_SETTINGS = {
     "VIDEO_EXTENSIONS": (".mp4", ".mov", ".m4v", ".3gp"),
     "EDITED_SUFFIXES": ("-edited", "-modificato", "-bearbeitet", "-modifié"),
     "SHORTEN_NAMES": True,
+    "FIX_EXTENSIONS": True,
     "DESTINATION_NAME": "All Photos",
     "DUPLICATES_FOLDER": "Duplicate names",
     "REPORT_NAME": "_report.txt",
@@ -180,6 +183,7 @@ PHOTO_EXTENSIONS = _settings["PHOTO_EXTENSIONS"]
 VIDEO_EXTENSIONS = _settings["VIDEO_EXTENSIONS"]
 EDITED_SUFFIXES = _settings["EDITED_SUFFIXES"]
 SHORTEN_NAMES = _settings["SHORTEN_NAMES"]
+FIX_EXTENSIONS = _settings["FIX_EXTENSIONS"]
 DESTINATION_NAME = _settings["DESTINATION_NAME"]
 DUPLICATES_FOLDER = _settings["DUPLICATES_FOLDER"]
 REPORT_NAME = _settings["REPORT_NAME"]
@@ -683,11 +687,54 @@ def shortened_name(name):
     return name[:first] + RE_TAIL.search(middle).group(0) + name[last:]
 
 
+IMAGE_FAMILIES = {".jpg": ".jpg", ".jpeg": ".jpg", ".png": ".png", ".gif": ".gif",
+                  ".webp": ".webp", ".heic": ".heic", ".heif": ".heic", ".avif": ".avif"}
+HEIF_BRANDS = {b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"hevm", b"hevs", b"mif1", b"msf1"}
+
+
+def real_image_extension(path):
+    """The extension matching the content of an image (".jpg", ".png"...), None if unknown."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(16)
+    except OSError:
+        return None
+    if head.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if head.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if head[:6] in (b"GIF87a", b"GIF89a"):
+        return ".gif"
+    if head[:4] == b"RIFF" and head[8:12] == b"WEBP":
+        return ".webp"
+    if head[4:8] == b"ftyp":
+        if head[8:12] in (b"avif", b"avis"):
+            return ".avif"
+        if head[8:12] in HEIF_BRANDS:
+            return ".heic"
+    return None
+
+
+def fixed_extension(src_path, name):
+    """If an image's extension does not match its content (e.g. a JPEG called .png),
+    returns the name with the right extension; otherwise the name unchanged."""
+    if not FIX_EXTENSIONS:
+        return name
+    base, ext = os.path.splitext(name)
+    family = IMAGE_FAMILIES.get(ext.lower())
+    if not family:
+        return name
+    real = real_image_extension(src_path)
+    if real and real != family:
+        return base + real
+    return name
+
+
 def prepare_copy(src, dest):
     """Prepares the copy: shortened names, and every .json with the same name as its photo
     (IMG_1.jpg -> IMG_1.json). Returns (copies, total bytes, photo->json pairing in the
-    copy, shortened names, names made unique)."""
-    copies, pairing, shortened, made_unique = [], {}, [], []
+    copy, shortened names, names made unique, extensions fixed)."""
+    copies, pairing, shortened, made_unique, fixed = [], {}, [], [], []
     for d in sorted(os.listdir(src)):
         top_folder = os.path.join(src, d)
         if not os.path.isdir(top_folder):
@@ -702,6 +749,9 @@ def prepare_copy(src, dest):
             for f in others:
                 j = find_json(f, jsons)          # pairing done with the original names
                 name = shortened_name(f)
+                right_ext = fixed_extension(os.path.join(folder, f), name)
+                ext_fixed = right_ext != name
+                name = right_ext
                 base, ext = os.path.splitext(name)
                 candidate, n = name, 1
                 # The name must be free; if it has a .json, "name.json" must be free too
@@ -710,7 +760,9 @@ def prepare_copy(src, dest):
                     n += 1
                 taken_names.add(candidate)
                 rel = os.path.relpath(os.path.join(folder, f), src)
-                if name != f:
+                if ext_fixed:
+                    fixed.append(f"{rel}  ->  {candidate}")
+                elif name != f:
                     shortened.append(f"{rel}  ->  {candidate}")
                 elif candidate != f:
                     made_unique.append(f"{rel}  ->  {candidate}")
@@ -733,10 +785,10 @@ def prepare_copy(src, dest):
                 taken_names.add(candidate)
                 copies.append((os.path.join(folder, j), os.path.join(dest_folder, candidate)))
     total = sum(os.path.getsize(s_) for s_, _ in copies)
-    return copies, total, pairing, shortened, made_unique
+    return copies, total, pairing, shortened, made_unique, fixed
 
 
-def phase_copy(copies, total, pairing, shortened, made_unique, report):
+def phase_copy(copies, total, pairing, shortened, made_unique, fixed, report):
     title("PHASE 1 of 3 - COPY AND NAMES")
     copied = 0
     for i, (s, t) in enumerate(copies, 1):
@@ -751,12 +803,15 @@ def phase_copy(copies, total, pairing, shortened, made_unique, report):
     print(f"  Shortened names:                       {len(shortened)}")
     print(f"  .json renamed like their photo:        {len(pairing)}")
     print(f"  Names made unique (_1, _2...):         {len(made_unique)}")
+    print(f"  Extensions fixed (e.g. JPEG named .png): {len(fixed)}")
     report.section("PHASE 1 - COPY AND NAMES")
     report.add(f"Copied {plural(len(copies), 'file')} ({size_text(total)}).",
                f"Every .json took the name of its photo (IMG_1.jpg -> IMG_1.json): {len(pairing)}.",
                "", f"--- Shortened names ({len(shortened)}) ---", *shortened,
                "", f"--- Names made unique to avoid duplicates in the same folder ({len(made_unique)}) ---",
-               *made_unique)
+               *made_unique,
+               "", f"--- Extensions fixed: the content did not match the extension ({len(fixed)}) ---",
+               *fixed)
     report.save()
 
 
@@ -1098,8 +1153,59 @@ def evaluate(path, rel, info, js, video, geo):
     return changes, final_date, notes, counters, keep_json
 
 
+def fix_extensions_in_place(dest, pairing, copied):
+    """Fixes, in the working folder, the images whose extension does not match the content
+    (e.g. copied by an older version of this script). The paired .json follows the new name."""
+    fixed = []
+    if not FIX_EXTENSIONS:
+        return fixed
+    for entry in sorted(os.listdir(dest)):
+        top = os.path.join(dest, entry)
+        if not os.path.isdir(top) or entry == DUPLICATES_FOLDER:
+            continue
+        for folder, subfolders, files in os.walk(top):
+            for f in sorted(files):
+                if f.lower().endswith(".json"):
+                    continue
+                path = os.path.join(folder, f)
+                right = fixed_extension(path, f)
+                if right == f:
+                    continue
+                j = pairing.get(path)
+                j = j if j and os.path.isfile(j) else None
+                base, ext = os.path.splitext(right)
+                candidate, n = right, 1
+                while os.path.lexists(os.path.join(folder, candidate)) or (
+                        j and os.path.lexists(os.path.join(folder, os.path.splitext(candidate)[0] + ".json"))
+                        and os.path.join(folder, os.path.splitext(candidate)[0] + ".json") != j):
+                    candidate = f"{base}_{n}{ext}"
+                    n += 1
+                new_path = os.path.join(folder, candidate)
+                os.rename(path, new_path)
+                if path in copied:
+                    copied.discard(path)
+                    copied.add(new_path)
+                if j:
+                    new_json = os.path.splitext(new_path)[0] + ".json"
+                    if new_json != j:
+                        os.rename(j, new_json)
+                        copied.discard(j)
+                        copied.add(new_json)
+                    del pairing[path]
+                    pairing[new_path] = new_json
+                fixed.append(f"{os.path.relpath(path, dest)}  ->  {candidate}")
+    return fixed
+
+
 def phase_metadata(dest, command, geo_ok, report, pairing, copied):
     title("PHASE 2 of 3 - METADATA")
+    report.section("PHASE 2 - METADATA")
+
+    # Images whose extension does not match the content cannot receive metadata: fix them first
+    fixed = fix_extensions_in_place(dest, pairing, copied)
+    if fixed:
+        print(f"Extensions fixed (content did not match, e.g. JPEG named .png): {len(fixed)}")
+        report.add(f"--- Extensions fixed in the working folder ({len(fixed)}) ---", *fixed, "")
 
     media, jsons_per_folder = [], {}
     for entry in sorted(os.listdir(dest)):
@@ -1111,7 +1217,6 @@ def phase_metadata(dest, command, geo_ok, report, pairing, copied):
             for f in sorted(files):
                 if os.path.splitext(f)[1].lower() in PHOTO_EXTENSIONS + VIDEO_EXTENSIONS:
                     media.append(os.path.join(folder, f))
-    report.section("PHASE 2 - METADATA")
     if not media:
         print("No photos or videos found.")
         report.add("No photos or videos found.")
@@ -1991,7 +2096,7 @@ def main():
             print(f"\nSource: {src}")
         dest = ask_destination(src)
         command, geo_ok = prepare_exiftool() if last_phase >= 2 else (None, False)
-        copies, total, pairing, shortened, made_unique = prepare_copy(src, dest)
+        copies, total, pairing, shortened, made_unique, fixed = prepare_copy(src, dest)
         copied = {t for _, t in copies}
         if not copies:
             print("The source folder has no subfolders containing files.")
@@ -2002,6 +2107,7 @@ def main():
         print(f" Destination:  {dest}")
         print(f" To copy:      {plural(len(copies), 'file')}, {size_text(total)}")
         print(f" Shortened names (text between the first and last dot removed): {len(shortened)}")
+        print(f" Extensions to fix (content does not match, e.g. JPEG named .png): {len(fixed)}")
         print(f" Free space:   {size_text(available)}")
         if total > available * 0.98:
             print("\nNot enough free space for the copy.")
@@ -2014,7 +2120,7 @@ def main():
                    f"Source:      {src}", f"Destination: {dest}", f"Settings:    {SETTINGS_SOURCE}")
         session = {"source": src, "completed_phases": []}
         run_phases(1, last_phase, dest, report, session, pairing, copied, command, geo_ok,
-                   (copies, total, pairing, shortened, made_unique))
+                   (copies, total, pairing, shortened, made_unique, fixed))
         return
 
     # ---- From an intermediate phase ----

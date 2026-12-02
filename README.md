@@ -25,6 +25,7 @@ A Google Photos export is awkward to use outside Google Photos:
 - **Time-zone aware**: the local time is computed from the coordinates of the photo or of the `.json`, including daylight saving time on the day the photo was taken. Without coordinates it uses your computer's time zone.
 - **Double check with the file name**: when a file name contains a date and time (for example `IMG_20230615_143000.jpg`) that matches either the photo or the `.json`, that date is used without asking. WhatsApp files are excluded, because the date in their name is when they were shared.
 - **Finds the right `.json`** even when Google truncated its name, for numbered copies such as `IMG_1234(1).jpg`, and for edited copies such as `IMG_1234-edited.jpg` that have no `.json` of their own.
+- **Fixes wrong extensions**: images whose content does not match their extension, such as JPEG files named `.png` (which Google Photos produces when it compresses pictures), are renamed with the right extension. Otherwise their metadata could not be written.
 - **Cleaner file names**: it can remove everything between the first and the last dot (`Screenshot_..._com.example.app.jpg` becomes `Screenshot_..._com.jpg`), and it gives every `.json` the same name as its photo (`IMG_1.jpg` + `IMG_1.json`).
 - **Duplicate handling**: files with the same name are compared byte by byte. Identical copies and different files sharing a name are set aside for you to review, then you can bring them back into the main folder under a new name.
 - **Safe by design**: it works on a copy, writes nothing until you confirm, never overwrites a file, and logs every decision in a report.
@@ -73,7 +74,7 @@ cd google-photos-takeout-merger
 
 ### The three phases
 
-**1. Copy and names.** Copies every subfolder of the export into the destination. Files directly inside the export folder, outside any subfolder, are not copied. While copying, it shortens the file names, renames each `.json` after its photo and makes names unique within each folder.
+**1. Copy and names.** Copies every subfolder of the export into the destination. Files directly inside the export folder, outside any subfolder, are not copied. While copying, it shortens the file names, fixes extensions that do not match the content, renames each `.json` after its photo and makes names unique within each folder.
 
 **2. Metadata.** Reads the data inside every photo and video, compares it with its `.json` and asks you about any conflicts. It then shows a summary and writes the changes only after you confirm. Each file's modification date is set to its capture date. The `.json` files that were merged successfully are deleted from the copy.
 
@@ -141,6 +142,7 @@ All settings live in `settings.py`, next to `merge_photos.py`, so you never need
 | `PHOTO_EXTENSIONS`, `VIDEO_EXTENSIONS` | common formats | File types whose metadata is processed. |
 | `EDITED_SUFFIXES` | `-edited`, ... | Suffixes Google adds to edited copies. They depend on the language of the Google account. |
 | `SHORTEN_NAMES` | `True` | Remove everything between the first and the last dot of file names. |
+| `FIX_EXTENSIONS` | `True` | Rename images whose extension does not match the content (e.g. a JPEG named `.png`). |
 | `PAUSE_BETWEEN_PHASES` | `True` | Pause at the end of phases 1 and 2. |
 | `DESTINATION_NAME`, `DUPLICATES_FOLDER`, `REPORT_NAME`, `SESSION_NAME` | see `settings.py` | Names of the folder suggested on the Desktop, of the duplicates folder and of the working files. |
 | `EXIFTOOL_VERSION` | `"13.50"` | ExifTool version downloaded when the installed one is missing or too old. |

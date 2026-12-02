@@ -52,6 +52,12 @@ EDITED_SUFFIXES = ("-edited", "-modificato", "-bearbeitet", "-modifié")
 # [default: True]
 SHORTEN_NAMES = True
 
+# Fix image extensions that do not match the content, e.g. a JPEG file
+# called .png (it happens with pictures compressed by Google Photos).
+# Without the fix, the metadata cannot be written into those files.
+# [default: True]
+FIX_EXTENSIONS = True
+
 
 # ---------------------- Folders and working files ----------------------
 
