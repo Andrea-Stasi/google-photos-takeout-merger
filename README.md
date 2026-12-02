@@ -132,13 +132,13 @@ If you have two exports, for example an old one and a newer one, or one export s
 1. Run phase 1 (`1`) on each export, with two different destinations.
 2. Run the script, type `c`, and give the folder to empty (source) and the folder to keep (destination).
 
-For every subfolder of the source, each file is looked for in the same subfolder of the destination:
+The folders that contain only files (for example `Photos from 2024`) are matched by name in the destination, at any depth, so the two folder structures do not need to be the same: `Takeout/Google Photos/Photos from 2024` in the source matches `Photos from 2024` in the destination. You can also give a subfolder of a working folder; its session file and report are found automatically. Each file is then looked for in the matching folder:
 
 | Situation | What happens |
 |---|---|
 | Same name and same content | Deleted from the source, after one confirmation |
 | Missing in the destination | You are asked whether to move it |
-| Whole subfolder missing (e.g. `Photos from 2025`) | You are asked whether to move the whole folder |
+| Folder of files missing (e.g. `Photos from 2025`) | You are asked whether to move the whole folder, next to its sister folders in the destination |
 | Same name but different content | You are asked whether to move it with a new name (`IMG_1_1.jpg`) |
 | Photo already in the destination without its `.json` | The `.json` of the source can be moved next to it |
 
