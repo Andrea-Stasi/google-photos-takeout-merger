@@ -37,7 +37,7 @@ USE_DATE_IN_NAME = True
 # File types whose metadata is read and written. Other files are only
 # copied and moved.
 # [default: ".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp"]
-PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp")
+PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif")
 # [default: ".mp4", ".mov", ".m4v", ".3gp"]
 VIDEO_EXTENSIONS = (".mp4", ".mov", ".m4v", ".3gp")
 
