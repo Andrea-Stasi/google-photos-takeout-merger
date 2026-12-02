@@ -40,7 +40,7 @@ The script is developed and tested on Ubuntu Linux. It should work on other Linu
 
 ## Installation
 
-Download `merge_photos.py`, or clone the repository:
+Download `merge_photos.py` and `settings.py` into the same folder, or clone the repository:
 
 ```bash
 git clone https://github.com/Andrea-Stasi/google-photos-takeout-merger.git
@@ -125,12 +125,16 @@ Two rules of thumb:
 
 ## Configuration
 
-The settings are at the top of `merge_photos.py`:
+All settings live in `settings.py`, next to `merge_photos.py`, so you never need to edit the script itself. Each setting is described in the file, with its default value.
+
+- If you delete a setting, or comment it out with `#`, its default value is used. Without `settings.py` the script runs with all the defaults.
+- The values are checked at startup: a wrong value (for example a text where a number is expected) stops the script with a message saying which setting to fix.
+- Unknown names, such as a misspelled setting, are reported and ignored.
+- The menu and the report show which settings file was used.
 
 | Setting | Default | Description |
 |---|---|---|
 | `DEFAULT_TIMEZONE` | `""` | Time zone used when there are no coordinates. Empty means this computer's time zone. |
-| `DESTINATION_NAME` | `"All Photos"` | Folder suggested on the Desktop. |
 | `DATE_TOLERANCE_SECONDS` | `60` | Below this difference two dates are considered equal. |
 | `POSITION_TOLERANCE_METERS` | `100` | Below this distance two locations are considered equal. |
 | `USE_DATE_IN_NAME` | `True` | Use the date in the file name as a double check. |
@@ -138,6 +142,8 @@ The settings are at the top of `merge_photos.py`:
 | `EDITED_SUFFIXES` | `-edited`, ... | Suffixes Google adds to edited copies. They depend on the language of the Google account. |
 | `SHORTEN_NAMES` | `True` | Remove everything between the first and the last dot of file names. |
 | `PAUSE_BETWEEN_PHASES` | `True` | Pause at the end of phases 1 and 2. |
+| `DESTINATION_NAME`, `DUPLICATES_FOLDER`, `REPORT_NAME`, `SESSION_NAME` | see `settings.py` | Names of the folder suggested on the Desktop, of the duplicates folder and of the working files. |
+| `EXIFTOOL_VERSION` | `"13.50"` | ExifTool version downloaded when the installed one is missing or too old. |
 
 ## How Google Photos stores dates
 
