@@ -89,9 +89,12 @@ All Photos/
 │   ├── 1 - Identical/                      same name and same content
 │   ├── 2 - Same name, different content/
 │   └── 3 - Older metadata/                 .json without a photo, same date and place as another one
-├── _report.txt
-└── _session.json                           only while the work is in progress
+└── _Merge info/
+    ├── _report.txt                         every decision taken, phase by phase
+    └── settings_used.py                    the settings of this run, ready to be copied into settings.py
 ```
+
+While the work is in progress, `_report.txt` and `_session.json` stay in the main folder. When phase 3 is finished, the session file is deleted and the report is moved into `_Merge info/` together with a copy of the settings used, so that only photos and videos are left among your files.
 
 After you review the duplicates, you can move back into the main folder either only the files with the same name but different content, or all of them. They get a new name such as `IMG_1234_1.jpg`. Any `.json` still present always travels with its photo and keeps the same name.
 
@@ -164,7 +167,7 @@ All settings live in `settings.py`, next to `merge_photos.py`, so you never need
 | `SHORTEN_NAMES` | `True` | Remove everything between the first and the last dot of file names. |
 | `FIX_EXTENSIONS` | `True` | Rename images whose extension does not match the content (e.g. a JPEG named `.png`). |
 | `PAUSE_BETWEEN_PHASES` | `True` | Pause at the end of phases 1 and 2. |
-| `DESTINATION_NAME`, `DUPLICATES_FOLDER`, `REPORT_NAME`, `SESSION_NAME` | see `settings.py` | Names of the folder suggested on the Desktop, of the duplicates folder and of the working files. |
+| `DESTINATION_NAME`, `DUPLICATES_FOLDER`, `INFO_FOLDER`, `REPORT_NAME`, `SESSION_NAME` | see `settings.py` | Names of the folder suggested on the Desktop, of the duplicates folder, of the folder for the report and the settings used, and of the working files. |
 | `EXIFTOOL_VERSION` | `"13.50"` | ExifTool version downloaded when the installed one is missing or too old. |
 
 ## How Google Photos stores dates

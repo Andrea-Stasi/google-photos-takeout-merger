@@ -37,7 +37,7 @@ USE_DATE_IN_NAME = True
 # File types whose metadata is read and written. Other files are only
 # copied and moved.
 # [default: ".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp"]
-PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp", ".gif")
+PHOTO_EXTENSIONS = (".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp")
 # [default: ".mp4", ".mov", ".m4v", ".3gp"]
 VIDEO_EXTENSIONS = (".mp4", ".mov", ".m4v", ".3gp")
 
@@ -68,6 +68,11 @@ DESTINATION_NAME = "All Photos"
 # Folder, inside the destination, where duplicate names are set aside.
 # [default: "Duplicate names"]
 DUPLICATES_FOLDER = "Duplicate names"
+
+# Folder, inside the destination, where the report and a copy of the
+# settings used are moved when the work is finished, so that only photos
+# and videos stay in the main folder.  [default: "_Merge info"]
+INFO_FOLDER = "_Merge info"
 
 # Report written in the destination folder.  [default: "_report.txt"]
 REPORT_NAME = "_report.txt"

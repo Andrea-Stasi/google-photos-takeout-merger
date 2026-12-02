@@ -82,7 +82,10 @@
 # the "_session.json" file of the working folder, which is deleted when
 # the work is finished.
 #
-# All the details go to "_report.txt" in the destination folder.
+# All the details go to "_report.txt" in the destination folder. When the
+# work is finished, the report and a copy of the settings used are moved
+# into the "_Merge info" folder, so only photos and videos stay in the
+# main folder.
 
 import filecmp
 import glob
@@ -116,13 +119,14 @@ DEFAULT_SETTINGS = {
     "FIX_EXTENSIONS": True,
     "DESTINATION_NAME": "All Photos",
     "DUPLICATES_FOLDER": "Duplicate names",
+    "INFO_FOLDER": "_Merge info",
     "REPORT_NAME": "_report.txt",
     "SESSION_NAME": "_session.json",
     "PAUSE_BETWEEN_PHASES": True,
     "EXIFTOOL_VERSION": "13.50",
 }
 SETTINGS_FILE = os.path.join(os.path.dirname(os.path.realpath(__file__)), "settings.py")
-NAME_SETTINGS = ("DESTINATION_NAME", "DUPLICATES_FOLDER", "REPORT_NAME", "SESSION_NAME")
+NAME_SETTINGS = ("DESTINATION_NAME", "DUPLICATES_FOLDER", "INFO_FOLDER", "REPORT_NAME", "SESSION_NAME")
 
 
 def load_settings(path):
@@ -190,6 +194,8 @@ SHORTEN_NAMES = _settings["SHORTEN_NAMES"]
 FIX_EXTENSIONS = _settings["FIX_EXTENSIONS"]
 DESTINATION_NAME = _settings["DESTINATION_NAME"]
 DUPLICATES_FOLDER = _settings["DUPLICATES_FOLDER"]
+INFO_FOLDER = _settings["INFO_FOLDER"]
+SPECIAL_FOLDERS = (DUPLICATES_FOLDER, INFO_FOLDER)   # never treated as photo folders
 REPORT_NAME = _settings["REPORT_NAME"]
 SESSION_NAME = _settings["SESSION_NAME"]
 PAUSE_BETWEEN_PHASES = _settings["PAUSE_BETWEEN_PHASES"]
@@ -1165,7 +1171,7 @@ def fix_extensions_in_place(dest, pairing, copied):
         return fixed
     for entry in sorted(os.listdir(dest)):
         top = os.path.join(dest, entry)
-        if not os.path.isdir(top) or entry == DUPLICATES_FOLDER:
+        if not os.path.isdir(top) or entry in SPECIAL_FOLDERS:
             continue
         for folder, subfolders, files in os.walk(top):
             for f in sorted(files):
@@ -1213,7 +1219,7 @@ def phase_metadata(dest, command, geo_ok, report, pairing, copied):
 
     media, jsons_per_folder = [], {}
     for entry in sorted(os.listdir(dest)):
-        if not os.path.isdir(os.path.join(dest, entry)) or entry == DUPLICATES_FOLDER:
+        if not os.path.isdir(os.path.join(dest, entry)) or entry in SPECIAL_FOLDERS:
             continue
         for folder, subfolders, files in os.walk(os.path.join(dest, entry)):
             subfolders.sort()
@@ -1405,7 +1411,7 @@ def phase_merge(dest, report, pairing):
     sources, subfolders = [], []
     for entry in sorted(os.listdir(dest)):
         p = os.path.join(dest, entry)
-        if os.path.isdir(p) and entry != DUPLICATES_FOLDER:
+        if os.path.isdir(p) and entry not in SPECIAL_FOLDERS:
             subfolders.append(p)
             for folder, sub, files in os.walk(p):
                 sources.extend(os.path.join(folder, f) for f in files)
@@ -1706,7 +1712,7 @@ def rebuild_pairing(dest):
     pairing, copied = {}, set()
     for entry in sorted(os.listdir(dest)):
         p = os.path.join(dest, entry)
-        if not os.path.isdir(p) or entry == DUPLICATES_FOLDER:
+        if not os.path.isdir(p) or entry in SPECIAL_FOLDERS:
             continue
         for folder, sub, files in os.walk(p):
             for f in files:
@@ -1720,7 +1726,7 @@ def rebuild_pairing(dest):
 
 
 def has_subfolders(dest):
-    return any(os.path.isdir(os.path.join(dest, e)) and e != DUPLICATES_FOLDER
+    return any(os.path.isdir(os.path.join(dest, e)) and e not in SPECIAL_FOLDERS
                for e in os.listdir(dest))
 
 
@@ -1873,7 +1879,7 @@ def last_event(dest):
 
 def folder_statistics(dest):
     subfolders = sorted(e for e in os.listdir(dest)
-                        if os.path.isdir(os.path.join(dest, e)) and e != DUPLICATES_FOLDER)
+                        if os.path.isdir(os.path.join(dest, e)) and e not in SPECIAL_FOLDERS)
     media = google_json = same_name_json = other_json = 0
     for e in subfolders:
         for folder, sub, files in os.walk(os.path.join(dest, e)):
@@ -2121,7 +2127,7 @@ def combine_folders():
     print("\nComparing the folders...")
     dest_by_name = {}                              # every destination folder, by name (itself included)
     for folder, subfolders, files in os.walk(dest):
-        subfolders[:] = sorted(s_ for s_ in subfolders if not (folder == dest and s_ == DUPLICATES_FOLDER))
+        subfolders[:] = sorted(s_ for s_ in subfolders if not (folder == dest and s_ in SPECIAL_FOLDERS))
         dest_by_name.setdefault(os.path.basename(folder), []).append(folder)
 
     def match(src_folder):
@@ -2141,7 +2147,7 @@ def combine_folders():
     for folder, subfolders, files in os.walk(src):
         subfolders.sort()
         if folder == src:
-            subfolders[:] = [s_ for s_ in subfolders if s_ != DUPLICATES_FOLDER]
+            subfolders[:] = [s_ for s_ in subfolders if s_ not in SPECIAL_FOLDERS]
             continue                               # files at the top: report and session
         if files:
             units.append((folder, not subfolders, sorted(files)))
@@ -2329,7 +2335,7 @@ def combine_folders():
             save_session(src_root, loaded_src[0], {m: j for m, j in src_pairing.items()
                                                    if os.path.isfile(m) and os.path.isfile(j)},
                          {c for c in loaded_src[2] if os.path.exists(c)})
-        report = Report(os.path.join(dest_root or dest, REPORT_NAME))
+        report = Report(report_location(dest_root or dest))
         report.load()
         report.section(f"COMBINE - {datetime.now().strftime('%Y-%m-%d %H:%M')}")
         report.add(f"Source:      {src}", f"Destination: {dest}", "",
@@ -2349,6 +2355,46 @@ def combine_folders():
         print("\n Nothing is left in the source folder: you can delete it.")
     print(f"\n Details in: {report.path}")
     print(f" Next step: run the script on {dest_root or dest} and type 2_ (metadata, then merge).")
+
+
+# ---------- Work files at the end ----------
+
+def settings_snapshot():
+    """The settings used, written so they can be copied back into settings.py."""
+    lines = [f"# Settings used by merge_photos.py on {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+             f"# Read from: {SETTINGS_SOURCE}",
+             f"# The default time zone was resolved to: {DEFAULT_TZ}",
+             "# To reuse them, copy these lines into settings.py.", ""]
+    lines += [f"{name} = {_settings[name]!r}" for name in DEFAULT_SETTINGS]
+    return "\n".join(lines) + "\n"
+
+
+def archive_work_files(dest, report):
+    """Moves the report into its own folder, next to a copy of the settings used, so that
+    only photos and videos stay in the main folder."""
+    folder = os.path.join(dest, INFO_FOLDER)
+    os.makedirs(folder, exist_ok=True)
+    with open(free_name(folder, "settings_used.py"), "w", encoding="utf-8") as f:
+        f.write(settings_snapshot())
+    old_path = report.path
+    report.path = free_name(folder, REPORT_NAME)
+    report.add("", f"Report and settings used moved to: {INFO_FOLDER}/")
+    report.save()
+    if os.path.abspath(old_path) != os.path.abspath(report.path):
+        try:
+            os.remove(old_path)
+        except OSError:
+            pass
+    return folder
+
+
+def report_location(root):
+    """Where the report of a working folder is: in the main folder while the work is in
+    progress, in the info folder once it is finished."""
+    archived = os.path.join(root, INFO_FOLDER, REPORT_NAME)
+    if not os.path.isfile(os.path.join(root, REPORT_NAME)) and os.path.isfile(archived):
+        return archived
+    return os.path.join(root, REPORT_NAME)
 
 
 # ---------- Running the phases ----------
@@ -2405,10 +2451,11 @@ def run_phases(first_phase, last_phase, dest, report, session, pairing, copied,
             os.remove(os.path.join(dest, SESSION_NAME))   # work finished
         except OSError:
             pass
+        info = archive_work_files(dest, report)
         title("FINISHED")
         print(f" {outcome}")
-        print(f" The photos are in:  {dest}")
-        print(f" Full report:        {report.path}")
+        print(f" The photos are in:      {dest}")
+        print(f" Report and settings:    {info}")
     except KeyboardInterrupt:
         messages = {
             1: "Copy interrupted: the destination contains a partial copy.\n"
